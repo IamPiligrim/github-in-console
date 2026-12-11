@@ -1,0 +1,110 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+)
+
+type Day struct {
+	Date    time.Time
+	Weekday int // 0 is Sunday
+	Count   int
+	Level   int // 0..4
+}
+
+type colorMode int
+
+const (
+	colorNone colorMode = iota
+	color256
+	colorTrue
+)
+
+const labelWidth = 4
+
+var (
+	monthNames    = [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+	weekdayLabels = [7]string{1: "Mon", 3: "Wed", 5: "Fri"}
+
+	// Shades from "no activity" to "very active day".
+	plainCells   = [5]string{"·", "░", "▒", "▓", "█"}
+	rgbCells     = [5]string{"48;54;61", "14;68;41", "0;109;50", "38;166;65", "57;211;83"}
+	indexedCells = [5]int{237, 22, 28, 34, 46}
+)
+
+func cell(level int, mode colorMode) string {
+	level = max(0, min(level, 4))
+	switch mode {
+	case colorTrue:
+		return "\x1b[38;2;" + rgbCells[level] + "m■\x1b[0m"
+	case color256:
+		return fmt.Sprintf("\x1b[38;5;%dm■\x1b[0m", indexedCells[level])
+	default:
+		return plainCells[level]
+	}
+}
+
+func renderCalendar(weeks [][]Day, width int, mode colorMode) string {
+	room := math.MaxInt // number of characters available for month labels
+	if width > 0 {
+		room = width - labelWidth
+		fit := max(1, (room+1)/2)
+		if len(weeks) > fit {
+			weeks = weeks[len(weeks)-fit:]
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString(strings.Repeat(" ", labelWidth) + monthRow(weeks, room) + "\n")
+
+	for weekday := range 7 {
+		line := fmt.Sprintf("%-*s", labelWidth, weekdayLabels[weekday])
+		for _, week := range weeks {
+			mark := " "
+			for _, day := range week {
+				if day.Weekday == weekday {
+					mark = cell(day.Level, mode)
+				}
+			}
+			line += mark + " "
+		}
+		b.WriteString(strings.TrimRight(line, " ") + "\n")
+	}
+
+	b.WriteString("\n" + strings.Repeat(" ", labelWidth) + "Less")
+	for level := range 5 {
+		b.WriteString(" " + cell(level, mode))
+	}
+	b.WriteString(" More\n")
+
+	return b.String()
+}
+
+func monthRow(weeks [][]Day, room int) string {
+	var starts []int
+	var previous time.Month
+	for i, week := range weeks {
+		if len(week) > 0 && week[0].Date.Month() != previous {
+			previous = week[0].Date.Month()
+			starts = append(starts, i)
+		}
+	}
+	if len(starts) > 1 && starts[1]-starts[0] < 2 {
+		starts = starts[1:]
+	}
+
+	var row []rune
+	for _, i := range starts {
+		name := []rune(monthNames[weeks[i][0].Date.Month()-1])
+		if i*2+len(name) > room {
+			break
+		}
+		for len(row) < i*2 {
+			row = append(row, ' ')
+		}
+		row = append(row, name...)
+	}
+	return string(row)
+}
