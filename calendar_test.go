@@ -28,7 +28,7 @@ func TestRenderCalendarPlacesDaysByWeekdayAndWeek(t *testing.T) {
 		[]int{4, 3, 2}, // the current week isn't over yet
 	)
 
-	got := renderCalendar(weeks, 0, colorNone)
+	got := renderCalendar(weeks, 0, colorNone, english)
 
 	want := strings.Join([]string{
 		"    Jan",
@@ -52,7 +52,7 @@ func TestRenderCalendarLabelsMonthsWithoutOverlap(t *testing.T) {
 	one := []int{0}
 	weeks := makeWeeks("2026-01-25", one, one, one, one, one, one, one)
 
-	got, _, _ := strings.Cut(renderCalendar(weeks, 0, colorNone), "\n")
+	got, _, _ := strings.Cut(renderCalendar(weeks, 0, colorNone, english), "\n")
 
 	if want := "      Feb     Mar"; got != want {
 		t.Errorf("got %q, want %q", got, want)
@@ -62,7 +62,7 @@ func TestRenderCalendarLabelsMonthsWithoutOverlap(t *testing.T) {
 func TestRenderCalendarKeepsLatestWeeksInNarrowTerminal(t *testing.T) {
 	weeks := makeWeeks("2026-01-04", []int{0}, []int{1}, []int{2}, []int{3}, []int{4})
 
-	lines := strings.Split(renderCalendar(weeks, 10, colorNone), "\n")
+	lines := strings.Split(renderCalendar(weeks, 10, colorNone, english), "\n")
 
 	if want := "    ▒ ▓ █"; lines[1] != want {
 		t.Errorf("got %q, want %q", lines[1], want)
@@ -72,13 +72,13 @@ func TestRenderCalendarKeepsLatestWeeksInNarrowTerminal(t *testing.T) {
 func TestRenderCalendarColorModes(t *testing.T) {
 	weeks := makeWeeks("2026-01-04", []int{4})
 
-	if got := renderCalendar(weeks, 0, colorTrue); !strings.Contains(got, "\x1b[38;2;57;211;83m■\x1b[0m") {
+	if got := renderCalendar(weeks, 0, colorTrue, english); !strings.Contains(got, "\x1b[38;2;57;211;83m■\x1b[0m") {
 		t.Errorf("truecolor: no bright green square:\n%q", got)
 	}
-	if got := renderCalendar(weeks, 0, color256); !strings.Contains(got, "\x1b[38;5;46m■\x1b[0m") {
+	if got := renderCalendar(weeks, 0, color256, english); !strings.Contains(got, "\x1b[38;5;46m■\x1b[0m") {
 		t.Errorf("256 colors: no bright green square:\n%q", got)
 	}
-	if got := renderCalendar(weeks, 0, colorNone); strings.Contains(got, "\x1b") {
+	if got := renderCalendar(weeks, 0, colorNone, english); strings.Contains(got, "\x1b") {
 		t.Errorf("no escape codes expected without color:\n%q", got)
 	}
 }
@@ -88,7 +88,7 @@ func TestRenderCalendarDropsMonthLabelThatWouldOverflow(t *testing.T) {
 	weeks := makeWeeks("2026-01-04", one, one, one, one, one)
 	const width = 13
 
-	got, _, _ := strings.Cut(renderCalendar(weeks, width, colorNone), "\n")
+	got, _, _ := strings.Cut(renderCalendar(weeks, width, colorNone, english), "\n")
 
 	if want := "    Jan"; got != want {
 		t.Errorf("got %q, want %q", got, want)

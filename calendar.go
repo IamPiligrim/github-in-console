@@ -25,8 +25,14 @@ const (
 const labelWidth = 4
 
 var (
-	monthNames    = [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
-	weekdayLabels = [7]string{1: "Mon", 3: "Wed", 5: "Fri"}
+	monthNames = [...][12]string{
+		english: {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
+		russian: {"янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"},
+	}
+	weekdayLabels = [...][7]string{
+		english: {1: "Mon", 3: "Wed", 5: "Fri"},
+		russian: {1: "Пн", 3: "Ср", 5: "Пт"},
+	}
 
 	// Shades from "no activity" to "very active day".
 	plainCells   = [5]string{"·", "░", "▒", "▓", "█"}
@@ -46,7 +52,7 @@ func cell(level int, mode colorMode) string {
 	}
 }
 
-func renderCalendar(weeks [][]Day, width int, mode colorMode) string {
+func renderCalendar(weeks [][]Day, width int, mode colorMode, lang language) string {
 	room := math.MaxInt // number of characters available for month labels
 	if width > 0 {
 		room = width - labelWidth
@@ -57,10 +63,10 @@ func renderCalendar(weeks [][]Day, width int, mode colorMode) string {
 	}
 
 	var b strings.Builder
-	b.WriteString(strings.Repeat(" ", labelWidth) + monthRow(weeks, room) + "\n")
+	b.WriteString(strings.Repeat(" ", labelWidth) + monthRow(weeks, room, lang) + "\n")
 
 	for weekday := range 7 {
-		line := fmt.Sprintf("%-*s", labelWidth, weekdayLabels[weekday])
+		line := fmt.Sprintf("%-*s", labelWidth, weekdayLabels[lang][weekday])
 		for _, week := range weeks {
 			mark := " "
 			for _, day := range week {
@@ -73,16 +79,16 @@ func renderCalendar(weeks [][]Day, width int, mode colorMode) string {
 		b.WriteString(strings.TrimRight(line, " ") + "\n")
 	}
 
-	b.WriteString("\n" + strings.Repeat(" ", labelWidth) + "Less")
+	b.WriteString("\n" + strings.Repeat(" ", labelWidth) + lang.pick("Less", "Меньше"))
 	for level := range 5 {
 		b.WriteString(" " + cell(level, mode))
 	}
-	b.WriteString(" More\n")
+	b.WriteString(lang.pick(" More\n", " Больше\n"))
 
 	return b.String()
 }
 
-func monthRow(weeks [][]Day, room int) string {
+func monthRow(weeks [][]Day, room int, lang language) string {
 	var starts []int
 	var previous time.Month
 	for i, week := range weeks {
@@ -97,7 +103,7 @@ func monthRow(weeks [][]Day, room int) string {
 
 	var row []rune
 	for _, i := range starts {
-		name := []rune(monthNames[weeks[i][0].Date.Month()-1])
+		name := []rune(monthNames[lang][weeks[i][0].Date.Month()-1])
 		if i*2+len(name) > room {
 			break
 		}

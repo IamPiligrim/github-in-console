@@ -153,14 +153,37 @@ func TestFindToken(t *testing.T) {
 		{nil, gh, "from-gh"},
 	}
 	for _, c := range cases {
-		got, err := findToken(func(k string) string { return c.env[k] }, c.gh)
+		got, err := findToken(func(k string) string { return c.env[k] }, c.gh, english)
 		if err != nil || got != c.want {
 			t.Errorf("env %v: got %q, %v; want %q", c.env, got, err, c.want)
 		}
 	}
 
-	_, err := findToken(func(string) string { return "" }, noGH)
+	_, err := findToken(func(string) string { return "" }, noGH, english)
 	if err == nil || !strings.Contains(err.Error(), "gh auth login") {
 		t.Errorf("a hint is expected when there is no token, err = %v", err)
+	}
+}
+
+func TestClientExplainsHTTPFailuresInRussian(t *testing.T) {
+	cases := []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{http.StatusUnauthorized, "", "GitHub отклонил токен"},
+		{http.StatusTooManyRequests, "", "превышен лимит запросов GitHub"},
+		{http.StatusInternalServerError, "", "GitHub ответил: 500"},
+		{http.StatusOK, "not json", "не удалось разобрать ответ GitHub"},
+	}
+	for _, c := range cases {
+		client := testClient(t, respond(c.status, c.body))
+		client.Lang = russian
+
+		_, err := client.Events(context.Background(), "octocat")
+
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("status %d: err = %v, want %q", c.status, err, c.want)
+		}
 	}
 }

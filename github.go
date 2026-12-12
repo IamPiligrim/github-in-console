@@ -24,6 +24,7 @@ type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	Lang    language // language of error messages
 }
 
 var ErrUserNotFound = errors.New("user not found")
@@ -99,7 +100,8 @@ func (c *Client) Calendar(ctx context.Context, login string) (Calendar, error) {
 		for _, day := range week.ContributionDays {
 			date, err := time.Parse(time.DateOnly, day.Date)
 			if err != nil {
-				return Calendar{}, fmt.Errorf("could not parse date from GitHub response: %w", err)
+				return Calendar{}, fmt.Errorf(c.Lang.pick("could not parse date from GitHub response: %w",
+					"не удалось разобрать дату в ответе GitHub: %w"), err)
 			}
 			days = append(days, Day{
 				Date:    date,
@@ -130,28 +132,30 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, ou
 
 	response, err := c.HTTP.Do(request)
 	if err != nil {
-		return fmt.Errorf("could not reach GitHub: %w", err)
+		return fmt.Errorf(c.Lang.pick("could not reach GitHub: %w", "не удалось связаться с GitHub: %w"), err)
 	}
 	defer response.Body.Close()
 
 	switch status := response.StatusCode; {
 	case status == http.StatusOK:
 		if err := json.NewDecoder(response.Body).Decode(out); err != nil {
-			return fmt.Errorf("could not parse GitHub response: %w", err)
+			return fmt.Errorf(c.Lang.pick("could not parse GitHub response: %w", "не удалось разобрать ответ GitHub: %w"), err)
 		}
 		return nil
 	case status == http.StatusUnauthorized:
-		return errors.New("GitHub rejected the token: sign in again with gh auth login")
+		return errors.New(c.Lang.pick("GitHub rejected the token: sign in again with gh auth login",
+			"GitHub отклонил токен: войдите заново через gh auth login"))
 	case status == http.StatusTooManyRequests,
 		status == http.StatusForbidden && response.Header.Get("X-RateLimit-Remaining") == "0":
-		return errors.New("GitHub rate limit exceeded, try again later")
+		return errors.New(c.Lang.pick("GitHub rate limit exceeded, try again later",
+			"превышен лимит запросов GitHub, повторите позже"))
 	case status == http.StatusNotFound:
 		return ErrUserNotFound
 	}
-	return fmt.Errorf("GitHub responded: %s", response.Status)
+	return fmt.Errorf(c.Lang.pick("GitHub responded: %s", "GitHub ответил: %s"), response.Status)
 }
 
-func findToken(getenv func(string) string, ghToken func() (string, error)) (string, error) {
+func findToken(getenv func(string) string, ghToken func() (string, error), lang language) (string, error) {
 	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
 		if token := strings.TrimSpace(getenv(name)); token != "" {
 			return token, nil
@@ -162,5 +166,6 @@ func findToken(getenv func(string) string, ghToken func() (string, error)) (stri
 			return token, nil
 		}
 	}
-	return "", errors.New("a GitHub token is required: run gh auth login or set the GITHUB_TOKEN variable")
+	return "", errors.New(lang.pick("a GitHub token is required: run gh auth login or set the GITHUB_TOKEN variable",
+		"нужен токен GitHub: выполните gh auth login или задайте переменную GITHUB_TOKEN"))
 }
