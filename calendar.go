@@ -3,15 +3,15 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
 
 type Day struct {
 	Date    time.Time
-	Weekday int // 0 is Sunday
-	Count   int
-	Level   int // 0..4
+	Weekday int
+	Level   int
 }
 
 type colorMode int
@@ -34,7 +34,6 @@ var (
 		russian: {1: "Пн", 3: "Ср", 5: "Пт"},
 	}
 
-	// Shades from "no activity" to "very active day".
 	plainCells   = [5]string{"·", "░", "▒", "▓", "█"}
 	rgbCells     = [5]string{"48;54;61", "14;68;41", "0;109;50", "38;166;65", "57;211;83"}
 	indexedCells = [5]int{237, 22, 28, 34, 46}
@@ -53,7 +52,7 @@ func cell(level int, mode colorMode) string {
 }
 
 func renderCalendar(weeks [][]Day, width int, mode colorMode, lang language) string {
-	room := math.MaxInt // number of characters available for month labels
+	room := math.MaxInt
 	if width > 0 {
 		room = width - labelWidth
 		fit := max(1, (room+1)/2)
@@ -66,17 +65,12 @@ func renderCalendar(weeks [][]Day, width int, mode colorMode, lang language) str
 	b.WriteString(strings.Repeat(" ", labelWidth) + monthRow(weeks, room, lang) + "\n")
 
 	for weekday := range 7 {
-		line := fmt.Sprintf("%-*s", labelWidth, weekdayLabels[lang][weekday])
+		var line strings.Builder
+		fmt.Fprintf(&line, "%-*s", labelWidth, weekdayLabels[lang][weekday])
 		for _, week := range weeks {
-			mark := " "
-			for _, day := range week {
-				if day.Weekday == weekday {
-					mark = cell(day.Level, mode)
-				}
-			}
-			line += mark + " "
+			line.WriteString(weekdayMark(week, weekday, mode) + " ")
 		}
-		b.WriteString(strings.TrimRight(line, " ") + "\n")
+		b.WriteString(strings.TrimRight(line.String(), " ") + "\n")
 	}
 
 	b.WriteString("\n" + strings.Repeat(" ", labelWidth) + lang.pick("Less", "Меньше"))
@@ -86,6 +80,14 @@ func renderCalendar(weeks [][]Day, width int, mode colorMode, lang language) str
 	b.WriteString(lang.pick(" More\n", " Больше\n"))
 
 	return b.String()
+}
+
+func weekdayMark(week []Day, weekday int, mode colorMode) string {
+	i := slices.IndexFunc(week, func(d Day) bool { return d.Weekday == weekday })
+	if i < 0 {
+		return " "
+	}
+	return cell(week[i].Level, mode)
 }
 
 func monthRow(weeks [][]Day, room int, lang language) string {

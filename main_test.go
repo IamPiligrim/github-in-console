@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -20,11 +22,10 @@ func fakeGitHub(t *testing.T, graphql, events http.HandlerFunc) string {
 	return server.URL
 }
 
-func runApp(apiURL, token string, args ...string) (code int, stdout, stderr string) {
-	var out, errOut bytes.Buffer
-	a := app{
-		stdout: &out,
-		stderr: &errOut,
+func testApp(apiURL, token string, stdout, stderr io.Writer) app {
+	return app{
+		stdout: stdout,
+		stderr: stderr,
 		getenv: func(key string) string {
 			if key == "GITHUB_TOKEN" {
 				return token
@@ -35,8 +36,40 @@ func runApp(apiURL, token string, args ...string) (code int, stdout, stderr stri
 		apiURL:  apiURL,
 		now:     func() time.Time { return testNow },
 	}
-	code = a.run(args)
+}
+
+func runApp(apiURL, token string, args ...string) (code int, stdout, stderr string) {
+	var out, errOut bytes.Buffer
+	code = testApp(apiURL, token, &out, &errOut).run(args)
 	return code, out.String(), errOut.String()
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestRunShowsCalendarWithoutWaitingForActivity(t *testing.T) {
+	printed := make(chan struct{})
+	announce := sync.OnceFunc(func() { close(printed) })
+	url := fakeGitHub(t, respond(200, calendarJSON), func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-printed:
+			respond(200, eventsJSON)(w, r)
+		case <-time.After(time.Second):
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
+	stdout := writerFunc(func(p []byte) (int, error) {
+		announce()
+		return len(p), nil
+	})
+	var stderr bytes.Buffer
+
+	code := testApp(url, "secret", stdout, &stderr).run([]string{"octocat"})
+
+	if code != 0 {
+		t.Errorf("the calendar was not printed while activity was still loading: code = %d, stderr = %q", code, stderr.String())
+	}
 }
 
 func TestRunShowsCalendarAndActivity(t *testing.T) {

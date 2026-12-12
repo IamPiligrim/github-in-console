@@ -54,44 +54,44 @@ func summary(e Event, lang language) string {
 	repo, p := e.Repo.Name, e.Payload
 	switch e.Type {
 	case "PushEvent":
-		return fmt.Sprintf(lang.pick("pushed to %s (%s)", "пуш в %s (%s)"), repo, strings.TrimPrefix(p.Ref, "refs/heads/"))
+		return lang.sprintf("pushed to %s (%s)", "пуш в %s (%s)", repo, strings.TrimPrefix(p.Ref, "refs/heads/"))
 	case "CreateEvent":
 		switch p.RefType {
 		case "repository":
 			return lang.pick("created repository ", "создан репозиторий ") + repo
 		case "tag":
-			return fmt.Sprintf(lang.pick("created tag %s in %s", "создан тег %s в %s"), p.Ref, repo)
+			return lang.sprintf("created tag %s in %s", "создан тег %s в %s", p.Ref, repo)
 		}
-		return fmt.Sprintf(lang.pick("created branch %s in %s", "создана ветка %s в %s"), p.Ref, repo)
+		return lang.sprintf("created branch %s in %s", "создана ветка %s в %s", p.Ref, repo)
 	case "DeleteEvent":
 		if p.RefType == "tag" {
-			return fmt.Sprintf(lang.pick("deleted tag %s in %s", "удалён тег %s в %s"), p.Ref, repo)
+			return lang.sprintf("deleted tag %s in %s", "удалён тег %s в %s", p.Ref, repo)
 		}
-		return fmt.Sprintf(lang.pick("deleted branch %s in %s", "удалена ветка %s в %s"), p.Ref, repo)
+		return lang.sprintf("deleted branch %s in %s", "удалена ветка %s в %s", p.Ref, repo)
 	case "PullRequestEvent":
-		return fmt.Sprintf(lang.pick("%s PR #%d in %s", "%s PR #%d в %s"), actionName(p.Action, lang), p.Number, repo)
+		return lang.sprintf("%s PR #%d in %s", "%s PR #%d в %s", actionName(p.Action, lang), p.Number, repo)
 	case "PullRequestReviewEvent":
-		return fmt.Sprintf(lang.pick("reviewed PR #%d in %s", "ревью PR #%d в %s"), p.PullRequest.Number, repo)
+		return lang.sprintf("reviewed PR #%d in %s", "ревью PR #%d в %s", p.PullRequest.Number, repo)
 	case "PullRequestReviewCommentEvent":
-		return fmt.Sprintf(lang.pick("commented on PR #%d diff in %s", "комментарий к диффу PR #%d в %s"), p.PullRequest.Number, repo)
+		return lang.sprintf("commented on PR #%d diff in %s", "комментарий к диффу PR #%d в %s", p.PullRequest.Number, repo)
 	case "IssuesEvent":
-		return fmt.Sprintf(lang.pick("%s issue #%d in %s: %s", "%s issue #%d в %s: %s"), actionName(p.Action, lang), p.Issue.Number, repo, p.Issue.Title)
+		return lang.sprintf("%s issue #%d in %s: %s", "%s issue #%d в %s: %s", actionName(p.Action, lang), p.Issue.Number, repo, p.Issue.Title)
 	case "IssueCommentEvent":
 		kind := "issue"
 		if p.Issue.PullRequest != nil {
 			kind = "PR"
 		}
-		return fmt.Sprintf(lang.pick("commented on %s #%d in %s: %s", "комментарий к %s #%d в %s: %s"), kind, p.Issue.Number, repo, p.Issue.Title)
+		return lang.sprintf("commented on %s #%d in %s: %s", "комментарий к %s #%d в %s: %s", kind, p.Issue.Number, repo, p.Issue.Title)
 	case "CommitCommentEvent":
 		return lang.pick("commented on a commit in ", "комментарий к коммиту в ") + repo
 	case "WatchEvent":
 		return lang.pick("starred ", "звезда репозиторию ") + repo
 	case "ForkEvent":
-		return fmt.Sprintf(lang.pick("forked %s → %s", "форк %s → %s"), repo, p.Forkee.FullName)
+		return lang.sprintf("forked %s → %s", "форк %s → %s", repo, p.Forkee.FullName)
 	case "ReleaseEvent":
-		return fmt.Sprintf(lang.pick("released %s in %s", "выпущен релиз %s в %s"), p.Release.TagName, repo)
+		return lang.sprintf("released %s in %s", "выпущен релиз %s в %s", p.Release.TagName, repo)
 	case "PublicEvent":
-		return fmt.Sprintf(lang.pick("made %s public", "репозиторий %s стал публичным"), repo)
+		return lang.sprintf("made %s public", "репозиторий %s стал публичным", repo)
 	case "MemberEvent":
 		return lang.pick("added a collaborator to ", "добавлен соавтор в ") + repo
 	case "GollumEvent":
@@ -140,45 +140,51 @@ func ago(t, now time.Time, lang language) string {
 	}
 }
 
-func renderActivity(events []Event, now time.Time, limit, width int, lang language) string {
-	type entry struct {
-		when, what string
-		count      int
-	}
+type activityLine struct {
+	when, what string
+	count      int
+}
+
+func groupActivity(events []Event, now time.Time, limit int, lang language) []activityLine {
 	events = slices.Clone(events)
 	slices.SortStableFunc(events, func(a, b Event) int { return b.CreatedAt.Compare(a.CreatedAt) })
 
-	var entries []entry
+	var lines []activityLine
 	for _, e := range events {
 		what := describe(e, lang)
-		if n := len(entries); n > 0 && entries[n-1].what == what {
-			entries[n-1].count++
+		if n := len(lines); n > 0 && lines[n-1].what == what {
+			lines[n-1].count++
 			continue
 		}
-		if len(entries) == limit {
+		if len(lines) == limit {
 			break
 		}
-		entries = append(entries, entry{ago(e.CreatedAt, now, lang), what, 1})
+		lines = append(lines, activityLine{ago(e.CreatedAt, now, lang), what, 1})
 	}
+	return lines
+}
+
+func renderActivity(events []Event, now time.Time, limit, width int, lang language) string {
+	lines := groupActivity(events, now, limit, lang)
 
 	var b strings.Builder
 	b.WriteString(lang.pick("Recent activity\n", "Последние действия\n"))
-	if len(entries) == 0 {
+	if len(lines) == 0 {
 		b.WriteString(lang.pick("  No recent activity.\n", "  Недавних действий нет.\n"))
 		return b.String()
 	}
 
 	column := 0
-	for _, e := range entries {
-		column = max(column, utf8.RuneCountInString(e.when))
+	for _, line := range lines {
+		column = max(column, utf8.RuneCountInString(line.when))
 	}
-	for _, e := range entries {
-		prefix := fmt.Sprintf("  %-*s   ", column, e.when)
+	for _, line := range lines {
+		prefix := fmt.Sprintf("  %-*s   ", column, line.when)
 		suffix := ""
-		if e.count > 1 {
-			suffix = fmt.Sprintf(" ×%d", e.count)
+		if line.count > 1 {
+			suffix = fmt.Sprintf(" ×%d", line.count)
 		}
-		what := e.what
+		what := line.what
 		if width > 0 {
 			what = truncate(what, width-utf8.RuneCountInString(prefix+suffix))
 		}

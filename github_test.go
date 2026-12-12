@@ -14,8 +14,8 @@ import (
 const calendarJSON = `{"data":{"user":{"login":"Octocat","name":"The Octocat","contributionsCollection":{"contributionCalendar":{
 	"totalContributions":7,
 	"weeks":[{"contributionDays":[
-		{"date":"2026-01-04","weekday":0,"contributionCount":0,"contributionLevel":"NONE"},
-		{"date":"2026-01-05","weekday":1,"contributionCount":7,"contributionLevel":"FOURTH_QUARTILE"}
+		{"date":"2026-01-04","weekday":0,"contributionLevel":"NONE"},
+		{"date":"2026-01-05","weekday":1,"contributionLevel":"FOURTH_QUARTILE"}
 	]}]
 }}}}}`
 
@@ -65,7 +65,7 @@ func TestClientCalendar(t *testing.T) {
 		t.Fatalf("weeks: %+v", calendar.Weeks)
 	}
 	day := calendar.Weeks[0][1]
-	if day.Date.Format(time.DateOnly) != "2026-01-05" || day.Weekday != 1 || day.Count != 7 || day.Level != 4 {
+	if day.Date.Format(time.DateOnly) != "2026-01-05" || day.Weekday != 1 || day.Level != 4 {
 		t.Errorf("day: %+v", day)
 	}
 }

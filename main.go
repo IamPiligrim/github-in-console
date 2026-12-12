@@ -45,8 +45,8 @@ type app struct {
 	ghToken        func() (string, error)
 	apiURL         string
 	now            func() time.Time
-	terminal       bool // output goes to a terminal
-	width          int  // terminal width, 0 if unknown
+	terminal       bool
+	width          int
 }
 
 func main() {
@@ -81,47 +81,51 @@ func (a app) run(args []string) int {
 		return 2
 	}
 
+	if err := a.show(login, limit, lang); err != nil {
+		fmt.Fprintf(a.stderr, "gitcon: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func (a app) show(login string, limit int, lang language) error {
 	token, err := findToken(a.getenv, a.ghToken, lang)
 	if err != nil {
-		return a.fail(err)
+		return err
 	}
 	client := &Client{BaseURL: a.apiURL, Token: token, HTTP: &http.Client{Timeout: 15 * time.Second}, Lang: lang}
 
-	var (
-		calendar               Calendar
-		events                 []Event
-		calendarErr, eventsErr error
-		requests               sync.WaitGroup
-	)
-	ctx := context.Background()
-	requests.Go(func() { calendar, calendarErr = client.Calendar(ctx, login) })
-	requests.Go(func() { events, eventsErr = client.Events(ctx, login) })
-	requests.Wait()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	if errors.Is(calendarErr, ErrUserNotFound) {
-		return a.fail(fmt.Errorf(lang.pick("user %s not found (organizations are not supported)",
-			"пользователь %s не найден (организации не поддерживаются)"), login))
+	var (
+		events    []Event
+		eventsErr error
+		request   sync.WaitGroup
+	)
+	request.Go(func() { events, eventsErr = client.Events(ctx, login) })
+
+	calendar, err := client.Calendar(ctx, login)
+	if errors.Is(err, ErrUserNotFound) {
+		return lang.errorf("user %s not found (organizations are not supported)",
+			"пользователь %s не найден (организации не поддерживаются)", login)
 	}
-	if calendarErr != nil {
-		return a.fail(calendarErr)
+	if err != nil {
+		return err
 	}
 	fmt.Fprintf(a.stdout, "\n%s\n\n%s\n", header(calendar, lang),
 		renderCalendar(calendar.Weeks, a.width, detectColor(a.getenv, a.terminal), lang))
 
+	request.Wait()
 	if errors.Is(eventsErr, ErrUserNotFound) {
 		eventsErr = errors.New(lang.pick("user not found", "пользователь не найден"))
 	}
 	if eventsErr != nil {
-		return a.fail(fmt.Errorf(lang.pick("could not fetch recent activity: %w",
-			"не удалось получить последние действия: %w"), eventsErr))
+		return lang.errorf("could not fetch recent activity: %w",
+			"не удалось получить последние действия: %w", eventsErr)
 	}
 	fmt.Fprintf(a.stdout, "%s\n", renderActivity(events, a.now(), limit, a.width, lang))
-	return 0
-}
-
-func (a app) fail(err error) int {
-	fmt.Fprintf(a.stderr, "gitcon: %v\n", err)
-	return 1
+	return nil
 }
 
 func header(c Calendar, lang language) string {
@@ -133,7 +137,7 @@ func header(c Calendar, lang language) string {
 	if lang == russian {
 		noun = pluralRu(c.Total, "вклад", "вклада", "вкладов")
 	}
-	return fmt.Sprintf(lang.pick("%s · %d %s in the last year", "%s · %d %s за последний год"), who, c.Total, noun)
+	return lang.sprintf("%s · %d %s in the last year", "%s · %d %s за последний год", who, c.Total, noun)
 }
 
 var loginPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -146,7 +150,7 @@ func parseArgs(args []string, lang language) (login string, limit int, err error
 	var names []string
 	for {
 		if err := flags.Parse(args); err != nil {
-			return "", 0, fmt.Errorf(lang.pick("invalid options: %w", "неверные параметры: %w"), err)
+			return "", 0, lang.errorf("invalid options: %w", "неверные параметры: %w", err)
 		}
 		if flags.NArg() == 0 {
 			break
@@ -160,8 +164,8 @@ func parseArgs(args []string, lang language) (login string, limit int, err error
 	}
 	login = strings.TrimPrefix(names[0], "@")
 	if !loginPattern.MatchString(login) {
-		return "", 0, fmt.Errorf(lang.pick("%q does not look like a GitHub username",
-			"%q не похоже на имя пользователя GitHub"), names[0])
+		return "", 0, lang.errorf("%q does not look like a GitHub username",
+			"%q не похоже на имя пользователя GitHub", names[0])
 	}
 	if limit < 1 {
 		return "", 0, errors.New(lang.pick("-n must be greater than zero", "-n должно быть больше нуля"))

@@ -36,7 +36,7 @@ const calendarQuery = `query($login: String!) {
     contributionsCollection {
       contributionCalendar {
         totalContributions
-        weeks { contributionDays { date weekday contributionCount contributionLevel } }
+        weeks { contributionDays { date weekday contributionLevel } }
       }
     }
   }
@@ -71,7 +71,6 @@ func (c *Client) Calendar(ctx context.Context, login string) (Calendar, error) {
 							ContributionDays []struct {
 								Date              string
 								Weekday           int
-								ContributionCount int
 								ContributionLevel string
 							}
 						}
@@ -100,13 +99,12 @@ func (c *Client) Calendar(ctx context.Context, login string) (Calendar, error) {
 		for _, day := range week.ContributionDays {
 			date, err := time.Parse(time.DateOnly, day.Date)
 			if err != nil {
-				return Calendar{}, fmt.Errorf(c.Lang.pick("could not parse date from GitHub response: %w",
-					"не удалось разобрать дату в ответе GitHub: %w"), err)
+				return Calendar{}, c.Lang.errorf("could not parse date from GitHub response: %w",
+					"не удалось разобрать дату в ответе GitHub: %w", err)
 			}
 			days = append(days, Day{
 				Date:    date,
 				Weekday: day.Weekday,
-				Count:   day.ContributionCount,
 				Level:   contributionLevels[day.ContributionLevel],
 			})
 		}
@@ -132,14 +130,14 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, ou
 
 	response, err := c.HTTP.Do(request)
 	if err != nil {
-		return fmt.Errorf(c.Lang.pick("could not reach GitHub: %w", "не удалось связаться с GitHub: %w"), err)
+		return c.Lang.errorf("could not reach GitHub: %w", "не удалось связаться с GitHub: %w", err)
 	}
 	defer response.Body.Close()
 
 	switch status := response.StatusCode; {
 	case status == http.StatusOK:
 		if err := json.NewDecoder(response.Body).Decode(out); err != nil {
-			return fmt.Errorf(c.Lang.pick("could not parse GitHub response: %w", "не удалось разобрать ответ GitHub: %w"), err)
+			return c.Lang.errorf("could not parse GitHub response: %w", "не удалось разобрать ответ GitHub: %w", err)
 		}
 		return nil
 	case status == http.StatusUnauthorized:
@@ -152,7 +150,7 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, ou
 	case status == http.StatusNotFound:
 		return ErrUserNotFound
 	}
-	return fmt.Errorf(c.Lang.pick("GitHub responded: %s", "GitHub ответил: %s"), response.Status)
+	return c.Lang.errorf("GitHub responded: %s", "GitHub ответил: %s", response.Status)
 }
 
 func findToken(getenv func(string) string, ghToken func() (string, error), lang language) (string, error) {
