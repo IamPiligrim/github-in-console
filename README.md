@@ -5,7 +5,11 @@ A fun little utility for checking your GitHub activity right in the terminal.
 ```sh
 gitcon torvalds          # calendar and the 10 latest actions
 gitcon torvalds -n 30    # more actions
+gitcon torvalds -ru      # output in Russian
 ```
+
+Output is in English by default. `-ru` switches it to Russian and `-en` back to
+English; if both are given, the last one wins.
 
 ## Installation
 
